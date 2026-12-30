@@ -83,19 +83,25 @@ class SerialFlasher {
     await new Promise((resolve, reject) => {
       this.port.write(buf, (err) => err ? reject(err) : resolve());
     });
-    if (typeof this.port.flush === 'function') {
-      await new Promise((resolve) => this.port.flush(() => resolve()));
+    // 与 Python 的 ser.flush() 语义一致：等待输出发完（tcdrain），
+    // 不能用 serialport 的 flush()（tcflush 会丢弃刚收到的应答）。
+    if (typeof this.port.drain === 'function') {
+      await new Promise((resolve) => this.port.drain(() => resolve()));
     }
   }
 
   /** 读满 n 字节；若已收到部分响应且线路静默 50ms 则提前返回。 */
   async readExact(n, timeout = 2000) {
     const end = Date.now() + timeout;
-    let last = null;
+    // 应答可能在 readExact 开始前就已进入接收缓冲，此时静默计时要立即起算
+    let last = this.rx.length > 0 ? Date.now() : null;
     while (this.rx.length < n) {
       if (Date.now() >= end) break;
+      const before = this.rx.length;
       await delay(5);
-      if (this.rx.length > 0) last = Date.now();
+      // 只有「新字节到达」才重置静默计时；若缓冲里一直留着 1 字节，
+      // 每轮都刷新 last 会让静默判定永远不成立，导致每次都吃满 timeout。
+      if (this.rx.length > before) last = Date.now();
       else if (last !== null && Date.now() - last >= 50) break;
     }
     const out = this.rx.subarray(0, n);
@@ -168,7 +174,7 @@ class SerialFlasher {
 
     const rep = await this.exchange(CMD_JUMP, 0);
     this.log(`跳转应用: ${rep.toString('hex')}`);
-    this.log('Type-C 串口烧录完成');
+    // 完成提示由 main.js 的 flash:done 统一输出，避免重复一行
   }
 }
 

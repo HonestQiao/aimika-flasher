@@ -189,7 +189,7 @@ async function runSnapFlash(opts) {
     log(`== ${name} ==`);
     await runIpeStep({ ipePath, args, log, spawnFn, isCancelled, onChild });
   }
-  log('SNAP 烧录完成');
+  // 完成提示由 main.js 的 flash:done 统一输出，避免重复一行
   return true;
 }
 

@@ -6,7 +6,7 @@ const path = require('path');
 const { EventEmitter } = require('node:events');
 
 const { loadIntelHex, buildSectors, analyzeHex, RESERVED_SECTORS } = require('../src/core/hex');
-const { crc16, frame, SYNC, ACK, CMD_PROG, CMD_JUMP } = require('../src/core/protocol');
+const { crc16, frame, SYNC, ACK, CMD_PROG, CMD_JUMP, SerialFlasher } = require('../src/core/protocol');
 const { discoverIpe, runSnapFlash, testSnapConnection, versionCompare } = require('../src/core/snap');
 const { loadSettings, saveSettings } = require('../src/core/settings');
 
@@ -148,6 +148,7 @@ test('SNAP 四步流程参数与「未找到编程器」早停', async () => {
   assert.equal(calls[2], calls[1]);
   assert.equal(calls[3], `-P18F27Q10 -TPSNAP -F${APP_HEX} -YP -OL`);
   assert.ok(logs.some((s) => s.includes('Device Id: 0x7100')));
+  assert.equal(logs.filter((s) => s.includes('SNAP 烧录完成')).length, 0);  // 由界面 flash:done 统一输出
 
   let stepCount = 0;
   await assert.rejects(
@@ -161,6 +162,48 @@ test('SNAP 四步流程参数与「未找到编程器」早停', async () => {
 
   const ok = await testSnapConnection({ ipePath: '/fake/ipecmd.sh', spawnFn: fakeSpawn('Device Id: 0x7100\n') });
   assert.deepEqual(ok, { ok: true, deviceId: '0x7100', expected: '0x7100' });
+});
+
+test('串口 1 字节 ACK 不触发 3 秒超时，且用 drain 而非 flush', async () => {
+  const ports = [];
+  function FakePort() {
+    const p = {
+      isOpen: true,
+      onData: null,
+      events: [],
+      on(ev, fn) { if (ev === 'data') this.onData = fn; },
+      open(cb) { cb(null); },
+      close(cb) { cb(null); },
+      write(_buf, cb) {
+        this.events.push('write');
+        setTimeout(() => { if (this.onData) this.onData(Buffer.from([ACK])); cb(null); }, 1);
+      },
+      drain(cb) { this.events.push('drain'); cb(null); },
+      flush(cb) { this.events.push('flush'); cb(null); },
+    };
+    ports.push(p);
+    return p;
+  }
+  const logs = [];
+  const f = new SerialFlasher({
+    portPath: 'fake', SerialPort: FakePort,
+    log: (s) => logs.push(s), progress: () => {},
+  });
+  await f.connect();
+  const t0 = Date.now();
+  const rep = await f.exchange(CMD_PROG, 0x0800, Buffer.alloc(256, 0xFF));
+  const elapsed = Date.now() - t0;
+  assert.equal(rep.toString('hex'), '06');
+  assert.ok(elapsed < 500, `单字节 ACK 不应吃满 3 秒超时，实际 ${elapsed} ms`);
+  assert.ok(ports[0].events.includes('drain'));
+  assert.ok(!ports[0].events.includes('flush'));
+
+  const t1 = Date.now();
+  await f.flash([{ addr: 0x0800, data: Buffer.alloc(256, 0xFF) }]);
+  assert.ok(Date.now() - t1 < 1000);
+  assert.equal(logs.filter((s) => s.includes('Type-C 串口烧录完成')).length, 0);  // 由界面 flash:done 统一输出
+  assert.ok(logs.some((s) => s.startsWith('跳转应用: 06')));
+  await f.close();
 });
 
 test('设置文件读写', () => {
