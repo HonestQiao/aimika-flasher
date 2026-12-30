@@ -1,0 +1,178 @@
+'use strict';
+
+const SYNC = Buffer.from([0x55, 0xAA, 0x42, 0x4C, 0x44, 0x52, 0x21, 0x9A]);
+const STX = 0x01;
+const ACK = 0x06;
+const NAK = 0x15;
+const CMD_PROG = 0x01;
+const CMD_JUMP = 0x03;
+
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** CRC16-CCITT-FALSE：初值 FFFF，多项式 1021，与 bootloader/src/bootloader.c 一致。 */
+function crc16(data) {
+  let crc = 0xFFFF;
+  for (const b of data) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) {
+      crc = (crc & 0x8000) ? (((crc << 1) ^ 0x1021) & 0xFFFF) : ((crc << 1) & 0xFFFF);
+    }
+  }
+  return crc;
+}
+
+/** 构造一帧：STX + CMD + A32(大端) + LEN(大端) + DATA + CRC16(大端) */
+function frame(cmd, addr, data = Buffer.alloc(0)) {
+  const body = Buffer.alloc(1 + 4 + 2 + data.length);
+  body[0] = cmd;
+  body.writeUInt32BE(addr >>> 0, 1);
+  body.writeUInt16BE(data.length, 5);
+  data.copy(body, 7);
+  const crc = crc16(body);
+  return Buffer.concat([Buffer.from([STX]), body, Buffer.from([crc >> 8, crc & 0xFF])]);
+}
+
+class CancelledError extends Error {
+  constructor() {
+    super('用户已取消烧录');
+    this.code = 'CANCELLED';
+  }
+}
+
+/**
+ * 与 firmware/flash_app.py 完全兼容的 Type-C 串口烧录会话。
+ * SerialPort 可注入以便单元测试；默认使用 serialport 包。
+ */
+class SerialFlasher {
+  constructor(opts) {
+    this.portPath = opts.portPath;
+    this.baudRate = opts.baudRate || 115200;
+    this.SerialPort = opts.SerialPort;
+    this.log = opts.log || (() => {});
+    this.progress = opts.progress || (() => {});
+    this.isCancelled = opts.isCancelled || (() => false);
+    this.port = null;
+    this.rx = Buffer.alloc(0);
+  }
+
+  _checkCancel() {
+    if (this.isCancelled()) throw new CancelledError();
+  }
+
+  async connect() {
+    const Cls = this.SerialPort || require('serialport').SerialPort;
+    this.port = new Cls({ path: this.portPath, baudRate: this.baudRate, autoOpen: false });
+    this.port.on('data', (chunk) => { this.rx = Buffer.concat([this.rx, chunk]); });
+    this.port.on('error', (err) => { this.log(`串口错误: ${err.message}`); });
+    await new Promise((resolve, reject) => {
+      this.port.open((err) => err ? reject(err) : resolve());
+    });
+    this.log(`已打开串口 ${this.portPath} @ ${this.baudRate}`);
+  }
+
+  async close() {
+    if (!this.port) return;
+    const p = this.port;
+    this.port = null;
+    if (p.isOpen) {
+      await new Promise((resolve) => p.close(() => resolve()));
+    }
+  }
+
+  async _write(buf) {
+    await new Promise((resolve, reject) => {
+      this.port.write(buf, (err) => err ? reject(err) : resolve());
+    });
+    if (typeof this.port.flush === 'function') {
+      await new Promise((resolve) => this.port.flush(() => resolve()));
+    }
+  }
+
+  /** 读满 n 字节；若已收到部分响应且线路静默 50ms 则提前返回。 */
+  async readExact(n, timeout = 2000) {
+    const end = Date.now() + timeout;
+    let last = null;
+    while (this.rx.length < n) {
+      if (Date.now() >= end) break;
+      await delay(5);
+      if (this.rx.length > 0) last = Date.now();
+      else if (last !== null && Date.now() - last >= 50) break;
+    }
+    const out = this.rx.subarray(0, n);
+    this.rx = this.rx.subarray(n);
+    return Buffer.from(out);
+  }
+
+  /** 非破坏性读空接收缓冲（macOS MCP2221 不能用 reset_input_buffer）。 */
+  async drain(timeout = 20) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      if (!this.rx.length) {
+        await delay(3);
+        if (!this.rx.length) break;
+      }
+      this.rx = Buffer.alloc(0);
+    }
+  }
+
+  async enterBootloader() {
+    await this.drain();
+    await this._write(Buffer.from('RESET\r\n'));
+    await delay(40);
+    await this.drain();
+    for (let i = 0; i < 12; i++) {
+      this._checkCancel();
+      await this._write(SYNC);
+      const b = await this.readExact(1, 22);
+      if (b.length === 1 && b[0] === ACK) return true;
+    }
+    return false;
+  }
+
+  async exchange(cmd, addr, data = Buffer.alloc(0)) {
+    await this.drain();
+    await this._write(frame(cmd, addr, data));
+    const rep = await this.readExact(2, 3000);
+    await delay(30);
+    return rep;
+  }
+
+  async flash(sectors) {
+    this.log('发送 RESET 并与引导块握手...');
+    if (!await this.enterBootloader()) {
+      throw new Error('进入 bootloader 失败：检查板子是否连接、bootloader 是否已烧入、SW2 是否拨到上位 UART');
+    }
+    this.log('已进入 bootloader，开始逐扇区烧录');
+
+    const total = sectors.length;
+    for (let idx = 0; idx < total; idx++) {
+      this._checkCancel();
+      const { addr, data } = sectors[idx];
+      let ok = false;
+      let lastRep = '';
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const rep = await this.exchange(CMD_PROG, addr, data);
+        if (rep.length === 1 && rep[0] === ACK) { ok = true; break; }
+        lastRep = rep.toString('hex');
+        this.log(`  扇区 0x${addr.toString(16).toUpperCase().padStart(4, '0')} 第 ${attempt} 次失败: ${lastRep || '(无应答)'}`);
+        await delay(50);
+      }
+      if (!ok) {
+        throw new Error(`烧录失败于扇区 0x${addr.toString(16).toUpperCase().padStart(4, '0')}（${lastRep || '无应答'}）`);
+      }
+      this.progress({ current: idx + 1, total, addr });
+      if ((idx + 1) % 32 === 0 || idx + 1 === total) {
+        this.log(`  进度 ${idx + 1}/${total} (0x${addr.toString(16).toUpperCase().padStart(4, '0')})`);
+      }
+    }
+
+    const rep = await this.exchange(CMD_JUMP, 0);
+    this.log(`跳转应用: ${rep.toString('hex')}`);
+    this.log('Type-C 串口烧录完成');
+  }
+}
+
+module.exports = {
+  SYNC, STX, ACK, NAK, CMD_PROG, CMD_JUMP,
+  crc16, frame, SerialFlasher, CancelledError,
+};

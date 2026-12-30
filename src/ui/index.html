@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Aimika Flasher - AI 米卡烧录工具</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="logo">A</div>
+        <div>
+          <h1>Aimika Flasher</h1>
+          <p>威芯米 AI 米卡（CN2710 / PIC18F27Q10）图形化烧录工具</p>
+        </div>
+      </div>
+      <div class="platform-badge" id="platform-badge">--</div>
+    </header>
+
+    <main class="grid">
+      <section class="panel config">
+        <div class="mode-tabs" role="tablist">
+          <button class="tab active" id="tab-snap" data-mode="snap" role="tab">MPLAB SNAP 烧录</button>
+          <button class="tab" id="tab-serial" data-mode="serial" role="tab">Type-C 串口烧录</button>
+        </div>
+
+        <div id="snap-panel" class="mode-panel">
+          <div class="field">
+            <label for="ipe-path">MPLAB X IPE 命令工具（ipecmd）</label>
+            <div class="row">
+              <input id="ipe-path" type="text" placeholder="自动检测或手动指定 ipecmd.exe / ipecmd.sh">
+              <button class="btn" id="ipe-browse">浏览…</button>
+              <button class="btn" id="ipe-detect">自动检测</button>
+              <button class="btn" id="ipe-test">测试连接</button>
+            </div>
+            <div id="ipe-status" class="status-line">正在检测烧录工具…</div>
+          </div>
+        </div>
+
+        <div id="serial-panel" class="mode-panel" hidden>
+          <div class="field">
+            <label for="port-select">串口设备</label>
+            <div class="row">
+              <select id="port-select"></select>
+              <button class="btn" id="port-refresh">刷新</button>
+            </div>
+            <div class="status-line" id="port-status">选择连接板子的 Type-C 串口</div>
+          </div>
+          <div class="field">
+            <label for="baud-select">波特率</label>
+            <div class="row">
+              <select id="baud-select">
+                <option value="115200" selected>115200（默认）</option>
+                <option value="9600">9600</option>
+                <option value="460800">460800</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="hex-path">固件 HEX 文件</label>
+          <div class="row">
+            <input id="hex-path" type="text" placeholder="选择 .hex 固件文件">
+            <button class="btn" id="hex-browse">选择文件…</button>
+          </div>
+          <div id="hex-info" class="hex-info">尚未选择 hex 文件</div>
+        </div>
+
+        <div class="actions">
+          <button class="btn primary" id="btn-flash">开始烧录</button>
+          <button class="btn danger" id="btn-cancel" disabled>取消</button>
+          <span id="result-text" class="result-text"></span>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-head">
+            <span id="progress-label">就绪</span>
+            <span id="progress-pct">0%</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+        </div>
+      </section>
+
+      <aside class="panel guide">
+        <h2 id="guide-title">SNAP 烧录要点</h2>
+        <div id="guide-snap">
+          <ol>
+            <li>首次使用需安装 <b>MPLAB X IPE</b>；本工具会自动查找 <code>ipecmd.sh</code> / <code>ipecmd.exe</code>，找不到时可手动设置路径。</li>
+            <li>板子须经 <b>Type-C 供电</b>（SNAP 不供电），SW2 拨到合适位置，SNAP 连好 ICSP。</li>
+            <li>引导块、SNAP 版应用都从这里烧：读 ID → 烧录 → 再烧一次作 SNAP 复位 → 读回校验。</li>
+            <li>首次烧引导块会擦除应用区，之后需用「Type-C 串口烧录」把应用补回去。</li>
+          </ol>
+        </div>
+        <div id="guide-serial" hidden>
+          <ol>
+            <li>板子需已通过 SNAP 烧入 <b>aimika-bootloader v1.0.0</b>（<code>WRTB=ON</code>）。</li>
+            <li>SW2 拨到 <b>上位 UART</b>，Type-C 供电并连接电脑。</li>
+            <li>仅支持 <code>-mcodeoffset=0x800</code> 编译的应用 hex（如 <code>*_app.hex</code>）。</li>
+            <li>自动跳过保留扇区 <code>0x1000–0x15FF</code>，逐扇区校验，完成后跳转到应用。</li>
+          </ol>
+        </div>
+        <div class="links">
+          <h2>相关链接</h2>
+          <a id="link-ipe" href="#">下载 MPLAB X IPE</a>
+          <a id="link-github" href="https://github.com/HonestQiao/aimika-bootloader">bootloader · GitHub</a>
+          <a id="link-gitee" href="https://gitee.com/honestqiao/aimika-bootloader">bootloader · Gitee</a>
+          <a id="link-docs" href="https://github.com/HonestQiao/aimika_bridge-docs">使用文档</a>
+        </div>
+      </aside>
+    </main>
+
+    <section class="panel log-panel">
+      <div class="log-head">
+        <h2>烧录日志</h2>
+        <button class="btn small" id="log-clear">清空</button>
+      </div>
+      <pre id="log" class="log"></pre>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
