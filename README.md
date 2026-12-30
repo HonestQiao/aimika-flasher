@@ -121,6 +121,12 @@ npm run dist:linux # Linux（AppImage + deb）
 - Gitee：<https://gitee.com/honestqiao/aimika_bridge-docs>
 - 说明：19 篇使用文档与配套示例，入口 `README.md`
 
+### aimika-flasher 仓库（本仓库）
+
+- GitHub：<https://github.com/HonestQiao/aimika-flasher>
+- Gitee：<https://gitee.com/honestqiao/aimika-flasher>
+- 说明：Electron 图形化烧录工具 v1.0.0，支持 Windows / macOS / Linux，兼容 MPLAB SNAP 与 Type-C 串口烧录
+
 ### 其他资料
 
 - 实践分享帖：<https://forum.eepw.com.cn/thread/402951/1>
