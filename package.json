@@ -27,13 +27,15 @@
   "build": {
     "appId": "com.honestqiao.aimika.flasher",
     "productName": "Aimika Flasher",
+    "npmRebuild": false,
     "directories": {
       "output": "dist"
     },
     "files": [
       "src/**/*",
       "LICENSE",
-      "package.json"
+      "package.json",
+      "!node_modules/@serialport/bindings-cpp/build/**"
     ],
     "win": {
       "target": [
