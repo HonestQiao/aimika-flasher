@@ -116,19 +116,27 @@ function renderHexInfo(info) {
     return;
   }
   const hex = (n) => '0x' + n.toString(16).toUpperCase().padStart(4, '0');
-  const lines = [
-    `<b>${escapeHtml(info.name)}</b>  md5: ${info.md5}`,
-    `程序字节: ${info.byteCount}  应用扇区: ${info.sectorCount} 个  范围: ${hex(info.firstSector)}..${hex(info.lastSector)}`,
-    `保留扇区 0x1000-0x15FF 自动跳过`,
-  ];
+  const lines = [`<b>${escapeHtml(info.name)}</b>  md5: ${info.md5}`];
   let warn = '';
-  if (state.mode === 'snap' && info.bootBytes === 0 && info.minAddr >= 0x0800) {
-    warn = '提示：这是 0x0800 起的应用 hex；SNAP 整片烧录通常需要 0x0000 起的版本。';
-  } else if (state.mode === 'serial' && info.bootBytes > 0) {
-    warn = `提示：该 hex 含 ${info.bootBytes} 字节引导区数据，串口模式只会烧录 0x0800 起的应用区。`;
+  if (info.kind === 'bootloader') {
+    lines.push(`引导块 hex：程序字节 ${info.byteCount}  保留区 0x1000-0x15FF 占 ${info.reservedBytes} 字节  应用扇区: 0 个`);
+    if (state.mode === 'serial') {
+      warn = '这是引导块 hex，串口模式仅支持应用 hex；请切换到「MPLAB SNAP 烧录」。';
+    } else {
+      lines.push('已识别为 bootloader 引导块 hex，可直接用 SNAP 烧录。');
+    }
+  } else {
+    const range = info.sectorCount ? `  范围: ${hex(info.firstSector)}..${hex(info.lastSector)}` : '';
+    lines.push(`程序字节: ${info.byteCount}  应用扇区: ${info.sectorCount} 个${range}`);
+    lines.push('保留扇区 0x1000-0x15FF 自动跳过');
+    if (state.mode === 'snap' && info.bootBytes === 0 && info.minAddr >= 0x0800) {
+      warn = '提示：这是 0x0800 起的应用 hex；SNAP 整片烧录通常需要 0x0000 起的版本。';
+    } else if (state.mode === 'serial' && info.bootBytes > 0) {
+      warn = `提示：该 hex 含 ${info.bootBytes} 字节引导区数据，串口模式只会烧录 0x0800 起的应用区。`;
+    }
   }
   el.innerHTML = lines.join('<br>') + (warn ? '<br><b>' + warn + '</b>' : '');
-  el.className = 'hex-info' + (warn ? ' warn' : '');
+  el.className = 'hex-info' + (warn ? (state.mode === 'serial' && info.kind === 'bootloader' ? ' error' : ' warn') : '');
 }
 
 async function loadHex(p) {
@@ -179,6 +187,11 @@ async function startFlash() {
   if (!state.hexInfo) await loadHex(hexPath);
   if (!state.hexInfo) {
     setResult('hex 文件无效', 'error');
+    return;
+  }
+  if (state.mode === 'serial' && state.hexInfo.serialError) {
+    setResult(state.hexInfo.serialError, 'error');
+    appendLog(state.hexInfo.serialError, 'error');
     return;
   }
 

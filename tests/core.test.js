@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { EventEmitter } = require('node:events');
 
-const { loadIntelHex, buildSectors, analyzeHex, RESERVED_SECTORS } = require('../src/core/hex');
+const { loadIntelHex, buildSectors, analyzeHex, serialValidationError, RESERVED_SECTORS } = require('../src/core/hex');
 const { crc16, frame, SYNC, ACK, CMD_PROG, CMD_JUMP, SerialFlasher } = require('../src/core/protocol');
 const { discoverIpe, runSnapFlash, testSnapConnection, versionCompare } = require('../src/core/snap');
 const { loadSettings, saveSettings } = require('../src/core/settings');
@@ -68,6 +68,20 @@ test('分析真实固件 hex：串口版 0x0800 起、SNAP 版含引导块', () 
   assert.equal(snap.md5, '07be2618dc906fb138c5a73915be83a4');
   assert.ok(snap.bootBytes > 0);
   assert.equal(snap.minAddr, 0);
+  assert.equal(snap.kind, 'snap-app');
+  assert.equal(serialValidationError(snap), null);
+  assert.equal(serialValidationError(app), null);
+});
+
+test('引导块 hex 可被 SNAP 解析，串口模式给出切换提示', () => {
+  const blHex = path.join(ROOT, 'bootloader/firmware/aimika_bootloader_v1.0.0.hex');
+  const bl = analyzeHex(blHex);
+  assert.equal(bl.md5, '6fe7a22f4e4de4a563bd2bf967b80855');
+  assert.equal(bl.kind, 'bootloader');
+  assert.equal(bl.sectorCount, 0);
+  assert.equal(bl.reservedBytes > 0, true);
+  assert.equal(bl.firstSector, null);
+  assert.match(serialValidationError(bl), /切换到.*SNAP/);
 });
 
 function mockFs(files, execSet = new Set()) {

@@ -12,7 +12,7 @@
 
 - **双模式**：MPLAB SNAP 整片烧录（引导块、SNAP 版应用）与 Type-C 串口应用更新（配合 aimika-bootloader）。
 - **SNAP 工具自动发现**：跨平台自动定位 MPLAB X IPE 的 `ipecmd.sh` / `ipecmd.exe`（取最新版本）；找不到时允许手动设置路径，并给出下载引导与「测试连接」功能。
-- **hex 预检**：解析 Intel HEX，显示 md5、字节数、应用扇区数、地址范围，自动提示选错 SNAP 版 / `_app` 版，串口模式自动跳过保留扇区 `0x1000–0x15FF`。
+- **hex 预检**：解析 Intel HEX，显示 md5、字节数、应用扇区数、地址范围；SNAP 模式接受任意有效 hex（含 `aimika_bootloader` 引导块），串口模式仅接受应用 hex 并自动跳过保留扇区 `0x1000–0x15FF`，选错时明确提示切换模式。
 - **实时日志与进度**：完整显示每一步输出，支持取消；SNAP 未插编程器时第一步即早停（不连报四次错误）。
 - **配置记忆**：IPE 路径、hex 路径、串口、波特率、模式保存在系统 userData 目录，下次打开自动恢复。
 - **跨平台打包**：electron-builder 一键产出 Windows（NSIS / portable）、macOS（dmg / zip）、Linux（AppImage / deb）。

@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const { SerialPort } = require('serialport');
-const { analyzeHex } = require('./core/hex');
+const { analyzeHex, serialValidationError } = require('./core/hex');
 const { SerialFlasher } = require('./core/protocol');
 const { discoverIpe, runSnapFlash, testSnapConnection, IPE_DOWNLOAD_URL } = require('./core/snap');
 const { loadSettings, saveSettings } = require('./core/settings');
@@ -150,6 +150,7 @@ ipcMain.handle('dialog:ipe', async () => {
 
 ipcMain.handle('hex:analyze', (_e, hexPath) => {
   const info = analyzeHex(hexPath);
+  info.serialError = serialValidationError(info);
   delete info.sectors;   // 仅返回摘要给界面
   return info;
 });
@@ -199,6 +200,8 @@ ipcMain.handle('flash:serial', async (_e, opts) => {
   resetCancel();
   const { hexPath, port, baud } = opts || {};
   const info = analyzeHex(hexPath);
+  const bad = serialValidationError(info);
+  if (bad) throw new Error(bad);
   const flasher = new SerialFlasher({
     portPath: port,
     baudRate: Number(baud) || 115200,

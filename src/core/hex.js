@@ -69,40 +69,58 @@ function buildSectors(mem) {
   };
 }
 
-/** 读取并校验 hex 文件，返回展示信息与扇区列表。 */
+/** 判断 hex 类型：bootloader / snap-app / app / empty。SNAP 可烧任意类型，串口仅烧 app。 */
+function classifyHex(info) {
+  if (info.reservedBytes > 0 && info.sectorCount === 0) return 'bootloader';
+  if (info.bootBytes > 0) return 'snap-app';
+  if (info.sectorCount > 0) return 'app';
+  return 'empty';
+}
+
+/** 串口模式预检：返回错误提示，或 null 表示可烧录。 */
+function serialValidationError(info) {
+  if (info.kind === 'bootloader') {
+    return '这是 bootloader 引导块 hex（程序位于 0x1000-0x15FF 保留区），请切换到「MPLAB SNAP 烧录」；串口模式仅支持应用 hex。';
+  }
+  if (!info.sectorCount) {
+    return 'HEX 中没有应用区（0x0800-0x01FFFF）数据；串口烧录需要 -mcodeoffset=0x800 编译的应用 hex。';
+  }
+  return null;
+}
+
+/** 读取并校验 hex 文件，返回展示信息与扇区列表（不做「必须含应用区」的限制）。 */
 function analyzeHex(filePath) {
   const buf = fs.readFileSync(filePath);
   const md5 = crypto.createHash('md5').update(buf).digest('hex');
   const mem = loadIntelHex(buf.toString('ascii'));
   if (!mem.size) throw new Error('HEX 文件中没有可烧录数据');
   const { sectors, bootBytes, reservedBytes } = buildSectors(mem);
-  if (!sectors.length) {
-    throw new Error('HEX 中没有应用区（0x0800-0x01FFFF）数据；串口烧录需要 -mcodeoffset=0x800 编译的应用 hex');
-  }
   let minAddr = Infinity;
   let maxAddr = -1;
   for (const a of mem.keys()) {
     if (a < minAddr) minAddr = a;
     if (a > maxAddr) maxAddr = a;
   }
-  return {
+  const info = {
     path: filePath,
     name: require('path').basename(filePath),
     md5,
     byteCount: mem.size,
     minAddr,
     maxAddr,
-    firstSector: sectors[0].addr,
-    lastSector: sectors[sectors.length - 1].addr,
+    firstSector: sectors.length ? sectors[0].addr : null,
+    lastSector: sectors.length ? sectors[sectors.length - 1].addr : null,
     sectorCount: sectors.length,
     bootBytes,
     reservedBytes,
     reservedSectors: [...RESERVED_SECTORS],
     sectors,
   };
+  info.kind = classifyHex(info);
+  return info;
 }
 
 module.exports = {
   APP_START, APP_END, SECTOR, RESERVED_FIRST, RESERVED_LAST, RESERVED_SECTORS,
-  loadIntelHex, buildSectors, analyzeHex,
+  loadIntelHex, buildSectors, classifyHex, serialValidationError, analyzeHex,
 };
