@@ -1,6 +1,6 @@
 {
   "name": "aimika-flasher",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "威芯米 AI 米卡图形化烧录工具：支持 MPLAB SNAP 与 Type-C 串口（bootloader）",
   "main": "src/main.js",
   "license": "MIT",

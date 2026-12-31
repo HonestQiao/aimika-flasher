@@ -135,6 +135,29 @@ class SerialFlasher {
     return false;
   }
 
+  /**
+   * 等待用户按 AN1 硬件复位键进入引导块：周期性发送 SYNC 序列，
+   * 在接收缓冲中查找 ACK(0x06)。引导块复位后只开放 250ms 同步窗口，
+   * 循环发送可保证用户按下后窗口内必命中；命中后引导块即回 ACK 并驻留命令模式。
+   */
+  async enterBootloaderByAn1(timeoutMs = 60000) {
+    this.log('请按一下板子上的 AN1 复位键（等待中…）');
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      this._checkCancel();
+      // 丢弃上一轮的应用残余输出，避免历史字节里的 0x06 误判
+      this.rx = Buffer.alloc(0);
+      await this._write(SYNC);
+      await delay(25);
+      if (this.rx.indexOf(ACK) >= 0) {
+        this.rx = Buffer.alloc(0);
+        await this.drain();
+        return true;
+      }
+    }
+    return false;
+  }
+
   async exchange(cmd, addr, data = Buffer.alloc(0)) {
     await this.drain();
     await this._write(frame(cmd, addr, data));
@@ -143,12 +166,19 @@ class SerialFlasher {
     return rep;
   }
 
-  async flash(sectors) {
-    this.log('发送 RESET 并与引导块握手...');
-    if (!await this.enterBootloader()) {
-      throw new Error('进入 bootloader 失败：检查板子是否连接、bootloader 是否已烧入、SW2 是否拨到上位 UART');
+  async flash(sectors, opts = {}) {
+    if (opts.waitAn1) {
+      if (!await this.enterBootloaderByAn1()) {
+        throw new Error('等待按 AN1 超时：请确认板子已连接、SW2 拨到上位 UART、bootloader 已烧入');
+      }
+      this.log('已检测到 AN1 复位，进入 bootloader，开始逐扇区烧录');
+    } else {
+      this.log('发送 RESET 并与引导块握手...');
+      if (!await this.enterBootloader()) {
+        throw new Error('进入 bootloader 失败：检查板子是否连接、bootloader 是否已烧入、SW2 是否拨到上位 UART');
+      }
+      this.log('已进入 bootloader，开始逐扇区烧录');
     }
-    this.log('已进入 bootloader，开始逐扇区烧录');
 
     const total = sectors.length;
     for (let idx = 0; idx < total; idx++) {

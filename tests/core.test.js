@@ -6,7 +6,7 @@ const path = require('path');
 const { EventEmitter } = require('node:events');
 
 const { loadIntelHex, buildSectors, analyzeHex, serialValidationError, RESERVED_SECTORS } = require('../src/core/hex');
-const { crc16, frame, SYNC, ACK, CMD_PROG, CMD_JUMP, SerialFlasher } = require('../src/core/protocol');
+const { crc16, frame, SYNC, ACK, CMD_PROG, CMD_JUMP, SerialFlasher, CancelledError } = require('../src/core/protocol');
 const { discoverIpe, runSnapFlash, testSnapConnection, versionCompare } = require('../src/core/snap');
 const { loadSettings, saveSettings } = require('../src/core/settings');
 
@@ -217,6 +217,70 @@ test('串口 1 字节 ACK 不触发 3 秒超时，且用 drain 而非 flush', as
   assert.ok(Date.now() - t1 < 1000);
   assert.equal(logs.filter((s) => s.includes('Type-C 串口烧录完成')).length, 0);  // 由界面 flash:done 统一输出
   assert.ok(logs.some((s) => s.startsWith('跳转应用: 06')));
+  await f.close();
+});
+
+test('等待 AN1 模式：循环发 SYNC，命中同步窗口后进入 bootloader', async () => {
+  const writes = [];
+  const an1At = 3;   // 第 3 次 SYNC 时用户按下 AN1
+  function FakePort() {
+    return {
+      isOpen: true,
+      onData: null,
+      on(ev, fn) { if (ev === 'data') this.onData = fn; },
+      open(cb) { cb(null); },
+      close(cb) { cb(null); },
+      write(buf, cb) {
+        writes.push(Buffer.from(buf).toString('hex'));
+        if (writes.length === an1At) {
+          setTimeout(() => this.onData(Buffer.from('\r\naimika_bootloader v1.0.0\r\n')), 2);
+        }
+        if (writes.length === an1At + 1) {
+          setTimeout(() => this.onData(Buffer.from([ACK])), 2);
+        }
+        cb(null);
+      },
+      drain(cb) { cb(null); },
+    };
+  }
+  const logs = [];
+  const f = new SerialFlasher({
+    portPath: 'fake', SerialPort: FakePort,
+    log: (s) => logs.push(s), progress: () => {},
+  });
+  await f.connect();
+  const ok = await f.enterBootloaderByAn1(2000);
+  assert.equal(ok, true);
+  assert.equal(writes[0], SYNC.toString('hex'));                 // 发的是 SYNC，不是 RESET 命令
+  assert.ok(writes.every((w) => w === SYNC.toString('hex')));
+  assert.ok(logs.some((s) => s.includes('AN1')));
+  await f.close();
+});
+
+test('等待 AN1 模式支持取消，不误判 RESET 模式', async () => {
+  function FakePort() {
+    return {
+      isOpen: true,
+      onData: null,
+      on(ev, fn) { if (ev === 'data') this.onData = fn; },
+      open(cb) { cb(null); },
+      close(cb) { cb(null); },
+      write(_b, cb) { cb(null); },
+      drain(cb) { cb(null); },
+    };
+  }
+  let cancelled = false;
+  const f = new SerialFlasher({
+    portPath: 'fake', SerialPort: FakePort,
+    log: () => {}, progress: () => {},
+    isCancelled: () => cancelled,
+  });
+  await f.connect();
+  setTimeout(() => { cancelled = true; }, 60);
+  await assert.rejects(
+    () => f.flash([{ addr: 0x0800, data: Buffer.alloc(256, 0xFF) }], { waitAn1: true }),
+    (err) => err instanceof CancelledError && err.code === 'CANCELLED',
+  );
   await f.close();
 });
 

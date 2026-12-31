@@ -4,7 +4,7 @@
 
 基于 **Electron** 的图形化烧录工具，支持 **Windows / Linux / macOS**，同时兼容 **MPLAB SNAP 编程器** 与 **Type-C 串口（bootloader）** 两种烧录方式。
 
-- 版本：**v1.0.0**
+- 版本：**v1.0.1**
 - 适用芯片：CN2710 / PIC18F27Q10
 - 开源协议：MIT（见 [LICENSE](LICENSE)）
 
@@ -24,7 +24,7 @@
 ```bash
 npm install
 npm start          # 启动图形界面
-npm test           # 运行核心逻辑单元测试（6 项，无需硬件）
+npm test           # 运行核心逻辑单元测试（10 项，无需硬件）
 ```
 
 打包当前平台：
@@ -73,9 +73,13 @@ npm run dist:linux # Linux（AppImage + deb）
 
 前置条件：已用 SNAP 烧入 `aimika-bootloader v1.0.0`（`WRTB=ON`），SW2 拨到上位 UART，Type-C 供电并连接电脑。
 
-协议与 `firmware/flash_app.py` 完全兼容：
+协议与 `firmware/flash_app.py` 兼容。进入烧录模式支持两种方式：
 
-- 发送 `RESET\r\n`，在 250 ms 窗口内发送 8 字节同步序列 `55 AA 42 4C 44 52 21 9A`；
+- **等待按 AN1 复位键（默认勾选）**：点击「开始烧录」后提示按一下板子上的 AN1 复位键，并循环发送 8 字节同步序列 `55 AA 42 4C 44 52 21 9A`；板子复位进入引导块后会在 250 ms 窗口内应答 ACK，工具自动检测到并开始烧录。适用于不确定应用是否实现 `RESET` 命令的情况，无需软件复位即可进入引导块；应用未实现 `RESET` 命令也可正常烧录。
+- **应用 `RESET` 命令（取消勾选）**：工具发送 `RESET\r\n` 让应用软件复位，再在 250 ms 窗口内发送同步序列 `55 AA 42 4C 44 52 21 9A`；仅在应用已明确实现 `RESET` 命令时可用。
+
+其余协议细节：
+
 - 帧格式 `STX(01) CMD A32(4) LEN(2) DATA CRC16(2)`，CRC16-CCITT-FALSE；
 - 逐扇区 256 字节 `PROGRAM_SECTOR(01)`，自动跳过保留区 `0x1000–0x15FF`，最多重试 3 次；
 - 完成后发 `JUMP_APP(03)` 跳转到 `0x0800` 运行应用。
@@ -125,7 +129,7 @@ npm run dist:linux # Linux（AppImage + deb）
 
 - GitHub：<https://github.com/HonestQiao/aimika-flasher>
 - Gitee：<https://gitee.com/honestqiao/aimika-flasher>
-- 说明：Electron 图形化烧录工具 v1.0.0，支持 Windows / macOS / Linux，兼容 MPLAB SNAP 与 Type-C 串口烧录
+- 说明：Electron 图形化烧录工具 v1.0.1，支持 Windows / macOS / Linux，兼容 MPLAB SNAP 与 Type-C 串口烧录
 
 ### 其他资料
 

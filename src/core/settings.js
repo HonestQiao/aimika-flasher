@@ -9,6 +9,7 @@ const DEFAULTS = {
   hexPath: '',
   port: '',
   baud: 115200,
+  waitAn1: true,
 };
 
 function loadSettings(dir, fsApi = fs) {

@@ -59,6 +59,13 @@
               </select>
             </div>
           </div>
+          <div class="field">
+            <label class="check" for="an1-wait">
+              <input id="an1-wait" type="checkbox" checked>
+              <span>等待按 AN1 复位键进入烧录模式</span>
+            </label>
+            <div class="status-line">不确定应用是否实现 <code>RESET</code> 命令时勾选：点击「开始烧录」后按一下板子上的 AN1 复位键，检测到后自动进入烧录。</div>
+          </div>
         </div>
 
         <div class="field">
@@ -83,6 +90,11 @@
           </div>
           <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
         </div>
+
+        <div id="an1-banner" class="an1-banner" hidden>
+          <span class="an1-dot"></span>
+          <span>请按一下板子上的 <b>AN1 复位键</b>进入烧录模式，正在检测…</span>
+        </div>
       </section>
 
       <aside class="panel guide">
@@ -101,14 +113,42 @@
             <li>SW2 拨到 <b>上位 UART</b>，Type-C 供电并连接电脑。</li>
             <li>仅支持 <code>-mcodeoffset=0x800</code> 编译的应用 hex（如 <code>*_app.hex</code>）。</li>
             <li>自动跳过保留扇区 <code>0x1000–0x15FF</code>，逐扇区校验，完成后跳转到应用。</li>
+            <li>不确定应用是否实现 <code>RESET</code> 命令时，勾选「等待按 AN1 复位键」；开始烧录后按一下 AN1 即可。</li>
           </ol>
         </div>
         <div class="links">
           <h2>相关链接</h2>
-          <a id="link-ipe" href="#">下载 MPLAB X IPE</a>
-          <a id="link-github" href="https://github.com/HonestQiao/aimika-bootloader">bootloader · GitHub</a>
-          <a id="link-gitee" href="https://gitee.com/honestqiao/aimika-bootloader">bootloader · Gitee</a>
-          <a id="link-docs" href="https://github.com/HonestQiao/aimika_bridge-docs">使用文档</a>
+          <div class="link-item">
+            <div class="link-head">
+              <span class="link-name">MPLAB X IPE</span>
+              <a id="link-ipe" href="#">下载</a>
+            </div>
+            <div class="link-desc">提供 SNAP 需要的 ipecmd 命令工具</div>
+          </div>
+          <div class="link-item">
+            <div class="link-head">
+              <span class="link-name">Aimika bootloader</span>
+              <a id="link-bootloader-github" href="https://github.com/HonestQiao/aimika-bootloader">GitHub</a>
+              <a id="link-bootloader-gitee" href="https://gitee.com/honestqiao/aimika-bootloader">Gitee</a>
+            </div>
+            <div class="link-desc">支持串口烧录的引导程序</div>
+          </div>
+          <div class="link-item">
+            <div class="link-head">
+              <span class="link-name">Aimika bridge</span>
+              <a id="link-sdk-github" href="https://github.com/HonestQiao/aimika_bridge-sdk">GitHub</a>
+              <a id="link-sdk-gitee" href="https://gitee.com/honestqiao/aimika_bridge-sdk">Gitee</a>
+            </div>
+            <div class="link-desc">支持 Python SDK 和 AI 编程</div>
+          </div>
+          <div class="link-item">
+            <div class="link-head">
+              <span class="link-name">Aimika flasher</span>
+              <a id="link-flasher-github" href="https://github.com/HonestQiao/aimika-flasher">GitHub</a>
+              <a id="link-flasher-gitee" href="https://gitee.com/honestqiao/aimika-flasher">Gitee</a>
+            </div>
+            <div class="link-desc">支持 SNAP 和串口烧录的工具</div>
+          </div>
         </div>
       </aside>
     </main>

@@ -198,7 +198,7 @@ ipcMain.handle('flash:snap', async (_e, opts) => {
 
 ipcMain.handle('flash:serial', async (_e, opts) => {
   resetCancel();
-  const { hexPath, port, baud } = opts || {};
+  const { hexPath, port, baud, waitAn1 } = opts || {};
   const info = analyzeHex(hexPath);
   const bad = serialValidationError(info);
   if (bad) throw new Error(bad);
@@ -212,7 +212,10 @@ ipcMain.handle('flash:serial', async (_e, opts) => {
   activeSerial = flasher;
   try {
     await flasher.connect();
-    await flasher.flash(info.sectors);
+    if (waitAn1) {
+      send('flash:progress', { current: 0, total: info.sectors.length, label: '请按 AN1 复位键…' });
+    }
+    await flasher.flash(info.sectors, { waitAn1: !!waitAn1 });
     send('flash:done', { ok: true, message: 'Type-C 串口烧录完成' });
     return { ok: true };
   } catch (err) {

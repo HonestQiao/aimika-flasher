@@ -35,6 +35,10 @@ function setResult(text, cls = '') {
   el.className = 'result-text' + (cls ? ' ' + cls : '');
 }
 
+function setAn1Banner(show) {
+  $('an1-banner').hidden = !show;
+}
+
 function setProgress(current, total, label) {
   const pct = total > 0 ? Math.round((current / total) * 100) : 0;
   $('progress-label').textContent = label || '进行中';
@@ -53,6 +57,7 @@ function setBusy(busy) {
   $('ipe-test').disabled = busy;
   $('hex-browse').disabled = busy;
   $('port-refresh').disabled = busy;
+  $('an1-wait').disabled = busy;
 }
 
 function applyIpeStatus(ipe) {
@@ -168,6 +173,7 @@ function setMode(mode) {
   $('guide-title').textContent = mode === 'snap' ? 'SNAP 烧录要点' : 'Type-C 串口烧录要点';
   setResult('');
   setProgress(0, 0, '就绪');
+  setAn1Banner(false);
   renderHexInfo(state.hexInfo);
   bridge.saveSettings({ mode });
 }
@@ -175,6 +181,7 @@ function setMode(mode) {
 async function startFlash() {
   if (state.busy) return;
   setResult('');
+  setAn1Banner(false);
   $('log').textContent = '';
   setProgress(0, state.mode === 'snap' ? 4 : (state.hexInfo ? state.hexInfo.sectorCount : 1), '准备中');
 
@@ -210,13 +217,15 @@ async function startFlash() {
     } else {
       const port = $('port-select').value;
       const baud = Number($('baud-select').value);
+      const waitAn1 = $('an1-wait').checked;
       if (!port) throw new Error('请先选择串口设备');
-      await bridge.saveSettings({ port, baud });
-      appendLog(`串口模式：${port} @ ${baud}`, 'ok');
+      await bridge.saveSettings({ port, baud, waitAn1 });
+      appendLog(`串口模式：${port} @ ${baud}${waitAn1 ? '（等待按 AN1 进入烧录模式）' : ''}`, 'ok');
       appendLog(`固件：${hexPath}  md5 ${state.hexInfo.md5}  应用扇区 ${state.hexInfo.sectorCount} 个`);
-      await bridge.flashSerial({ hexPath, port, baud });
+      await bridge.flashSerial({ hexPath, port, baud, waitAn1 });
     }
   } catch (err) {
+    setAn1Banner(false);
     appendLog(err.message, 'error');
     setResult(err.message, 'error');
     setBusy(false);
@@ -243,6 +252,7 @@ function bind() {
   });
 
   $('port-refresh').addEventListener('click', () => loadPorts($('port-select').value));
+  $('an1-wait').addEventListener('change', () => bridge.saveSettings({ waitAn1: $('an1-wait').checked }));
   $('hex-browse').addEventListener('click', async () => {
     const p = await bridge.pickHex();
     if (p) await loadHex(p);
@@ -254,18 +264,25 @@ function bind() {
 
   for (const [id, url] of [
     ['link-ipe', state.env.ipeDownloadUrl],
-    ['link-github', 'https://github.com/HonestQiao/aimika-bootloader'],
-    ['link-gitee', 'https://gitee.com/honestqiao/aimika-bootloader'],
-    ['link-docs', 'https://github.com/HonestQiao/aimika_bridge-docs'],
+    ['link-bootloader-github', 'https://github.com/HonestQiao/aimika-bootloader'],
+    ['link-bootloader-gitee', 'https://gitee.com/honestqiao/aimika-bootloader'],
+    ['link-sdk-github', 'https://github.com/HonestQiao/aimika_bridge-sdk'],
+    ['link-sdk-gitee', 'https://gitee.com/honestqiao/aimika_bridge-sdk'],
+    ['link-flasher-github', 'https://github.com/HonestQiao/aimika-flasher'],
+    ['link-flasher-gitee', 'https://gitee.com/honestqiao/aimika-flasher'],
   ]) {
     if (url) $(id).href = url;
     $(id).addEventListener('click', (e) => { e.preventDefault(); bridge.openExternal($(id).href); });
   }
 
   bridge.onLog(({ text, level }) => appendLog(text, level));
-  bridge.onProgress(({ current, total, label }) => setProgress(current, total, label));
+  bridge.onProgress(({ current, total, label }) => {
+    setAn1Banner(/AN1/i.test(label || ''));
+    setProgress(current, total, label);
+  });
   bridge.onDone((r) => {
     setBusy(false);
+    setAn1Banner(false);
     if (r.ok) {
       setResult('✓ ' + r.message, 'ok');
       appendLog(r.message, 'ok');
@@ -283,6 +300,7 @@ async function init() {
   $('platform-badge').textContent = pf === 'win32' ? 'Windows' : pf === 'darwin' ? 'macOS' : 'Linux';
   setMode(state.settings.mode === 'serial' ? 'serial' : 'snap');
   $('baud-select').value = String(state.settings.baud || 115200);
+  $('an1-wait').checked = state.settings.waitAn1 !== false;
   await refreshIpe(state.settings.ipePath || '');
   await loadPorts();
   if (state.settings.hexPath) await loadHex(state.settings.hexPath);
